@@ -94,6 +94,8 @@ Compatibility with Restate Server:
 
 <sup>(2)</sup> `WithInvocationRetryPolicy` requires Restate Server >= 1.5. Check the in-code documentation for more details.
 
+`WithPreemptable` takes effect only with Restate Server >= 1.8.2. Older servers never preempt invocations, so there the option is ignored and a warning is logged.
+
 Older `0.x` SDK releases are legacy and deprecated; see the [Restate 1.5 release notes](https://github.com/restatedev/restate/releases/tag/v1.5.0) for their compatibility and deprecation details.
 
 ## Contributing
