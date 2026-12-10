@@ -7,7 +7,7 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-restate-sdk-shared-core = { version = "=8.7.4" }
+restate-sdk-shared-core = { git = "https://github.com/restatedev/sdk-shared-core", rev = "e3357070dbcc0f477675525f046f3669fdf41cb8" }
 bytes = "1.10"
 tracing = "0.1.40"
 tracing-subscriber = { version = "0.3.18", default-features = false, features = ["fmt", "std"] }

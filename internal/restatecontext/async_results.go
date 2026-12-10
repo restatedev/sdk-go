@@ -107,6 +107,7 @@ func (restateCtx *ctx) pollProgress(handles []uint32) bool {
 			}
 
 			// Either wait for at least one read or for run proposals
+		waitExternal:
 			select {
 			case readRes, ok := <-restateCtx.readChan:
 				if !ok {
@@ -126,10 +127,18 @@ func (restateCtx *ctx) pollProgress(handles []uint32) bool {
 					restateCtx.readChan = nil
 					break
 				}
-				if err = restateCtx.stateMachine.NotifyInput(restateCtx, readRes.buf[0:readRes.nRead]); err != nil {
+				madeProgress, err := restateCtx.stateMachine.NotifyInput(restateCtx, readRes.buf[0:readRes.nRead])
+				if err != nil {
 					panic(err)
 				}
 				BufPool.Put(readRes.buf)
+				if !madeProgress {
+					// The input didn't unblock anything (e.g. a partial message, or a
+					// notification nobody is awaiting), so DoProgress would just report
+					// DoProgressWaitingExternalProgress again, emitting yet another
+					// AwaitingOn message. Go straight back to waiting instead.
+					goto waitExternal
+				}
 				break
 			case proposal := <-restateCtx.runClosureCompletions:
 				// Propose completion

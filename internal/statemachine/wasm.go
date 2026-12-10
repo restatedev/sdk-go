@@ -319,7 +319,12 @@ func (sm *StateMachine) NotifyInputClosed(ctx context.Context) error {
 	return nil
 }
 
-func (sm *StateMachine) NotifyInput(ctx context.Context, bytes []byte) error {
+// NotifyInput feeds input bytes to the core. It returns true when the input made
+// progress, that is when the caller should run DoProgress (or IsReadyToExecute)
+// again. It returns false when the bytes were buffered without completing anything
+// (e.g. a partial message, or an entry nobody awaits yet), in which case the caller
+// can simply wait for more input.
+func (sm *StateMachine) NotifyInput(ctx context.Context, bytes []byte) (bool, error) {
 	if !sm.core.coreMutex.TryLock() {
 		panic(concurrentContextUseError{})
 	}
@@ -332,10 +337,10 @@ func (sm *StateMachine) NotifyInput(ctx context.Context, bytes []byte) error {
 	sm.core.callStack[2] = inputLen
 	err := sm.core.vmNotifyInput.CallWithStack(ctx, sm.core.callStack)
 	if err != nil {
-		return fmt.Errorf("error when calling vm_notify_input: %e", err)
+		return false, fmt.Errorf("error when calling vm_notify_input: %e", err)
 	}
 
-	return nil
+	return sm.core.callStack[0] != 0, nil
 }
 
 func (sm *StateMachine) NotifyError(ctx context.Context, message string, stacktrace string) error {

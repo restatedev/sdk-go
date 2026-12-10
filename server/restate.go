@@ -608,7 +608,7 @@ func (r *Restate) handleInvokeRequest(service, method string, writer http.Respon
 		// Callers should always process the n > 0 bytes returned before considering the error err.
 		// Doing so correctly handles I/O errors that happen after reading some bytes and also both of the allowed EOF behaviors.
 		if read > 0 {
-			if err = stateMachine.NotifyInput(ctx, buf[0:read]); err != nil {
+			if _, err = stateMachine.NotifyInput(ctx, buf[0:read]); err != nil {
 				logger.WarnContext(ctx, "Error when notifying input to the state machine", slog.Any("err", err))
 				writer.WriteHeader(retryableCode(err))
 				return
