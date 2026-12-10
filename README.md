@@ -87,6 +87,9 @@ curl localhost:8080/UserSession/azmy/Checkout
 When you need to call restate handlers or attach to invocations from outside the restate context,
 use the [ingress SDK](examples/client/main.go).
 
+For a Restate Cloud environment, copy an ingress key from the Cloud UI (Development → Configure Client)
+into `RESTATE_INGRESS_KEY` and create the client with `ingress.NewCloudClient()`.
+
 ## Versions
 
 This library follows [Semantic Versioning](https://semver.org/).
