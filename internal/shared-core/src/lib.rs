@@ -223,10 +223,11 @@ pub unsafe extern "C" fn _vm_notify_input(
     vm_pointer: *const RefCell<WasmVM>,
     ptr: *mut u8,
     len: usize,
-) {
+) -> u64 {
     let rc_vm = vm_ptr_to_rc(vm_pointer);
     let input = ptr_to_vec(ptr, len);
-    VM::notify_input(&mut rc_vm.borrow_mut().vm, input.into());
+    let made_progress = VM::notify_input(&mut rc_vm.borrow_mut().vm, input.into());
+    made_progress as u64
 }
 
 #[export_name = "vm_notify_input_closed"]

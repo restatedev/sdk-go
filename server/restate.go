@@ -44,10 +44,14 @@ const (
 	ServiceDiscoveryProtocolVersion_V2      ServiceDiscoveryProtocolVersion = 2
 	ServiceDiscoveryProtocolVersion_V3      ServiceDiscoveryProtocolVersion = 3
 	ServiceDiscoveryProtocolVersion_V4      ServiceDiscoveryProtocolVersion = 4
-	minServiceDiscoveryProtocolVersion                                      = ServiceDiscoveryProtocolVersion_V2
-	maxServiceDiscoveryProtocolVersion                                      = ServiceDiscoveryProtocolVersion_V4
-	minServiceProtocolVersion                                               = 5
-	maxServiceProtocolVersion                                               = 7
+	// V5 adds alwaysEagerStateKeys, which this SDK doesn't use: the manifest is the same as V4.
+	ServiceDiscoveryProtocolVersion_V5 ServiceDiscoveryProtocolVersion = 5
+	// V6 adds preemptable.
+	ServiceDiscoveryProtocolVersion_V6 ServiceDiscoveryProtocolVersion = 6
+	minServiceDiscoveryProtocolVersion                                 = ServiceDiscoveryProtocolVersion_V2
+	maxServiceDiscoveryProtocolVersion                                 = ServiceDiscoveryProtocolVersion_V6
+	minServiceProtocolVersion                                          = 5
+	maxServiceProtocolVersion                                          = 7
 )
 
 var xRestateServer = `restate-sdk-go/unknown`
@@ -142,6 +146,10 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 		MaxProtocolVersion: maxServiceProtocolVersion,
 		Services:           make([]internal.Service, 0, len(r.definitions)),
 	}
+	// Servers older than V6 reject unknown manifest fields, so preemptable is dropped below V6
+	// instead of failing discovery. This is harmless, as those servers never preempt invocations.
+	dropPreemptable := protocolVersion < ServiceDiscoveryProtocolVersion_V6
+	var preemptableDroppedIn []string
 
 	for serviceName, definition := range r.definitions {
 		var metadata map[string]string
@@ -151,6 +159,7 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 		var idempotencyRetention *int
 		var inactivityTimeout *int
 		var ingressPrivate *bool
+		var preemptable *bool
 		var journalRetention *int
 		var retryPolicyInitialInterval, retryPolicyMaxInterval, retryPolicyMaxAttempts *int
 		var retryPolicyFactor *float64
@@ -201,6 +210,13 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 				inactivityTimeout = &inactivityTimeoutMs
 			}
 			ingressPrivate = definition.GetOptions().IngressPrivate
+			if definition.GetOptions().Preemptable != nil {
+				if dropPreemptable {
+					preemptableDroppedIn = append(preemptableDroppedIn, serviceName)
+				} else {
+					preemptable = definition.GetOptions().Preemptable
+				}
+			}
 			if definition.GetOptions().JournalRetention != nil {
 				journalRetentionMs := int(definition.GetOptions().JournalRetention.Milliseconds())
 				journalRetention = &journalRetentionMs
@@ -240,6 +256,7 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 			IdempotencyRetention:            idempotencyRetention,
 			InactivityTimeout:               inactivityTimeout,
 			IngressPrivate:                  ingressPrivate,
+			Preemptable:                     preemptable,
 			RetryPolicyInitialInterval:      retryPolicyInitialInterval,
 			RetryPolicyMaxInterval:          retryPolicyMaxInterval,
 			RetryPolicyMaxAttempts:          retryPolicyMaxAttempts,
@@ -256,6 +273,7 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 			var idempotencyRetention *int
 			var inactivityTimeout *int
 			var ingressPrivate *bool
+			var preemptable *bool
 			var journalRetention *int
 			var workflowCompletionRetention *int
 			var handlerRetryPolicyInitialInterval, handlerRetryPolicyMaxInterval, handlerRetryPolicyMaxAttempts *int
@@ -310,6 +328,13 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 					inactivityTimeout = &inactivityTimeoutMs
 				}
 				ingressPrivate = handler.GetOptions().IngressPrivate
+				if handler.GetOptions().Preemptable != nil {
+					if dropPreemptable {
+						preemptableDroppedIn = append(preemptableDroppedIn, serviceName+"/"+handlerName)
+					} else {
+						preemptable = handler.GetOptions().Preemptable
+					}
+				}
 				if handler.GetOptions().JournalRetention != nil {
 					journalRetentionMs := int(handler.GetOptions().JournalRetention.Milliseconds())
 					journalRetention = &journalRetentionMs
@@ -359,6 +384,7 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 				IdempotencyRetention:            idempotencyRetention,
 				InactivityTimeout:               inactivityTimeout,
 				IngressPrivate:                  ingressPrivate,
+				Preemptable:                     preemptable,
 				RetryPolicyInitialInterval:      handlerRetryPolicyInitialInterval,
 				RetryPolicyMaxInterval:          handlerRetryPolicyMaxInterval,
 				RetryPolicyMaxAttempts:          handlerRetryPolicyMaxAttempts,
@@ -376,6 +402,14 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 	slices.SortFunc(resource.Services, func(a, b internal.Service) int {
 		return cmp.Compare(a.Name, b.Name)
 	})
+
+	if len(preemptableDroppedIn) > 0 {
+		slices.Sort(preemptableDroppedIn)
+		r.systemLog.Warn(
+			"The 'preemptable' option is set, but the Restate server doesn't support it (requires Restate >= 1.8.2). The option will be ignored.",
+			slog.Any("usedIn", preemptableDroppedIn),
+		)
+	}
 
 	return
 }
@@ -453,6 +487,12 @@ func parseServiceDiscoveryProtocolVersion(versionString string) ServiceDiscovery
 	if strings.TrimSpace(versionString) == "application/vnd.restate.endpointmanifest.v4+json" {
 		return ServiceDiscoveryProtocolVersion_V4
 	}
+	if strings.TrimSpace(versionString) == "application/vnd.restate.endpointmanifest.v5+json" {
+		return ServiceDiscoveryProtocolVersion_V5
+	}
+	if strings.TrimSpace(versionString) == "application/vnd.restate.endpointmanifest.v6+json" {
+		return ServiceDiscoveryProtocolVersion_V6
+	}
 
 	return ServiceDiscoveryProtocolVersion_UNKNOWN
 }
@@ -471,6 +511,10 @@ func serviceDiscoveryProtocolVersionToHeaderValue(serviceDiscoveryProtocolVersio
 		return "application/vnd.restate.endpointmanifest.v3+json"
 	case ServiceDiscoveryProtocolVersion_V4:
 		return "application/vnd.restate.endpointmanifest.v4+json"
+	case ServiceDiscoveryProtocolVersion_V5:
+		return "application/vnd.restate.endpointmanifest.v5+json"
+	case ServiceDiscoveryProtocolVersion_V6:
+		return "application/vnd.restate.endpointmanifest.v6+json"
 	}
 	panic(fmt.Sprintf("unexpected service discovery protocol version %d", serviceDiscoveryProtocolVersion))
 }
@@ -564,7 +608,7 @@ func (r *Restate) handleInvokeRequest(service, method string, writer http.Respon
 		// Callers should always process the n > 0 bytes returned before considering the error err.
 		// Doing so correctly handles I/O errors that happen after reading some bytes and also both of the allowed EOF behaviors.
 		if read > 0 {
-			if err = stateMachine.NotifyInput(ctx, buf[0:read]); err != nil {
+			if _, err = stateMachine.NotifyInput(ctx, buf[0:read]); err != nil {
 				logger.WarnContext(ctx, "Error when notifying input to the state machine", slog.Any("err", err))
 				writer.WriteHeader(retryableCode(err))
 				return
