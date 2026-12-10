@@ -16,6 +16,20 @@
 ## Prerequisites
 - Go: >= 1.24.0
 
+## Serving your services
+
+Bind your services to a `server.Restate`, then serve them over HTTP/2 on an address.
+Register it with Restate (`restate deployments register http://localhost:9080`):
+
+```go
+err := server.NewRestate().
+	Bind(restate.Reflect(Greeter{})).
+	Serve(ctx, ":9080")
+```
+
+`Serve` blocks until `ctx` is cancelled. To plug the services into your own HTTP server, use
+`Handler()`; for AWS Lambda, use `LambdaHandler()`.
+
 ## Examples
 
 This repo contains an [example](examples) based on the [Ticket Reservation Service](https://github.com/restatedev/examples/tree/main/tutorials/tour-of-restate-go).
