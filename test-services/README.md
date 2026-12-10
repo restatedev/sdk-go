@@ -6,7 +6,7 @@
 
 * Prepare the docker image: 
 ```shell
-KO_DOCKER_REPO=restatedev ko build -B -L github.com/restatedev/sdk-go/test-services
+cd test-services && KO_DOCKER_REPO=restatedev ko build -B -L .
 ```
 
 * Run the tests (requires JVM >= 17):
