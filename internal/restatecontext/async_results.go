@@ -131,9 +131,13 @@ func (restateCtx *ctx) pollProgress(handles []uint32) bool {
 				}
 				BufPool.Put(readRes.buf)
 				break
-			case proposal := <-restateCtx.runClosureCompletions:
+			case completion := <-restateCtx.runClosureCompletions:
+				if completion.err != nil {
+					panic(completion.err)
+				}
+
 				// Propose completion
-				if err := restateCtx.stateMachine.ProposeRunCompletion(restateCtx, proposal); err != nil {
+				if err := restateCtx.stateMachine.ProposeRunCompletion(restateCtx, completion.proposal); err != nil {
 					panic(err)
 				}
 
@@ -164,7 +168,7 @@ func (restateCtx *ctx) pollProgress(handles []uint32) bool {
 			delete(restateCtx.runClosures, executeRun.Handle)
 
 			// Run closure in a separate goroutine, proposing the result to runClosureCompletions
-			go func(runClosureCompletions chan *pbinternal.VmProposeRunCompletionParameters, closure func() *pbinternal.VmProposeRunCompletionParameters) {
+			go func(runClosureCompletions chan runClosureCompletion, closure func() runClosureCompletion) {
 				runClosureCompletions <- closure()
 			}(restateCtx.runClosureCompletions, closure)
 		}

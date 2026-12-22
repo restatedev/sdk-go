@@ -41,7 +41,7 @@ func (restateCtx *ctx) runAsync(goCtx context.Context, fn func(ctx RunContext) (
 	// Register the run closure for execution only if the run wasn't replayed.
 	// When replayed, the result is already in the journal and the closure will never be scheduled.
 	if !replayed {
-		restateCtx.runClosures[handle] = func() *pbinternal.VmProposeRunCompletionParameters {
+		restateCtx.runClosures[handle] = func() runClosureCompletion {
 			now := time.Now()
 
 			// Run the user closure
@@ -94,15 +94,17 @@ func (restateCtx *ctx) runAsync(goCtx context.Context, fn func(ctx RunContext) (
 				proposal.SetRetryableFailure(&failure)
 			} else {
 				// Success
-				bytes, err := encoding.Marshal(o.Codec, output)
+				bytes, err := restateCtx.marshalValue(o.Codec, output)
 				if err != nil {
-					panic(fmt.Errorf("failed to marshal Run output: %w", err))
+					// This closure runs on its own goroutine, where a panic would crash the process.
+					// Let the invocation goroutine fail the attempt instead.
+					return runClosureCompletion{err: fmt.Errorf("failed to marshal Run output: %w", err)}
 				}
 
 				proposal.SetSuccess(bytes)
 			}
 
-			return &proposal
+			return runClosureCompletion{proposal: &proposal}
 		}
 	}
 
@@ -110,6 +112,13 @@ func (restateCtx *ctx) runAsync(goCtx context.Context, fn func(ctx RunContext) (
 		asyncResult: newAsyncResult(restateCtx, handle),
 		codec:       o.Codec,
 	}
+}
+
+// runClosureCompletion is the outcome of executing a Run closure: either a proposal for the state machine,
+// or an error that must fail the current attempt.
+type runClosureCompletion struct {
+	proposal *pbinternal.VmProposeRunCompletionParameters
+	err      error
 }
 
 func runWrapPanic(fn func(ctx RunContext) (any, error)) func(ctx RunContext) (any, error) {
@@ -149,7 +158,7 @@ func (d *runAsyncFuture) Result(output any) errors.TerminalError {
 	switch result := d.pollProgressAndLoadValue().(type) {
 	case statemachine.ValueSuccess:
 		{
-			if err := encoding.Unmarshal(d.codec, result.Success, output); err != nil {
+			if err := d.ctx.unmarshalValue(d.codec, result.Success, output); err != nil {
 				panic(fmt.Errorf("failed to unmarshal runAsync result into output: %w", err))
 			}
 			return nil

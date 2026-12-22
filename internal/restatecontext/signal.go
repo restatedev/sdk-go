@@ -44,7 +44,7 @@ type signalFuture struct {
 func (d *signalFuture) Result(output any) errors.TerminalError {
 	switch result := d.pollProgressAndLoadValue().(type) {
 	case statemachine.ValueSuccess:
-		if err := encoding.Unmarshal(d.codec, result.Success, output); err != nil {
+		if err := d.ctx.unmarshalValue(d.codec, result.Success, output); err != nil {
 			panic(fmt.Errorf("failed to unmarshal signal result into output: %w", err))
 		}
 		return nil
@@ -63,7 +63,7 @@ func (restateCtx *ctx) ResolveSignal(invocationID string, name string, value any
 	if o.Codec == nil {
 		o.Codec = encoding.JSONCodec
 	}
-	bytes, err := encoding.Marshal(o.Codec, value)
+	bytes, err := restateCtx.marshalValue(o.Codec, value)
 	if err != nil {
 		panic(fmt.Errorf("failed to marshal ResolveSignal value: %w", err))
 	}

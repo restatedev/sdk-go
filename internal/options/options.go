@@ -247,6 +247,8 @@ type IngressClientOptions struct {
 	HttpClient *http.Client
 	AuthKey    string
 	Codec      encoding.Codec
+
+	JournalValueCodec encoding.JournalValueCodec
 }
 
 type IngressClientOption interface {

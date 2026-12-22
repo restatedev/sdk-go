@@ -73,6 +73,19 @@ curl localhost:8080/UserSession/azmy/Checkout
 When you need to call restate handlers or attach to invocations from outside the restate context,
 use the [ingress SDK](examples/client/main.go).
 
+## Client-side encryption (experimental)
+
+To encrypt handler inputs and outputs, `Run` results, state and the other values stored by Restate, implement
+`encoding.JournalValueCodec`, then set it on both the server and the ingress client:
+
+```go
+server.NewRestate().Bind(...).WithJournalValueCodec(codec)
+ingress.NewClient(uri, ingress.WithJournalValueCodec(codec))
+```
+
+Names, keys, headers and failure messages are not encrypted. See the [encryption example](examples/encryption) for an
+AES-GCM codec.
+
 ## Versions
 
 This library follows [Semantic Versioning](https://semver.org/).
