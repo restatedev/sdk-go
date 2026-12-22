@@ -26,8 +26,9 @@ const secret = "s3cr3t"
 // encryptingCodec uses random nonces, so encoding the same value twice gives different bytes.
 type encryptingCodec struct {
 	aead cipher.AEAD
-	// failEncodeOf makes Encode fail once for a value containing the given string
+	// failEncodeOf makes Encode fail once for a value containing the given string, panicking if panicOnFail is set
 	failEncodeOf atomic.Pointer[string]
+	panicOnFail  atomic.Bool
 }
 
 func newEncryptingCodec(t *testing.T) *encryptingCodec {
@@ -40,6 +41,9 @@ func newEncryptingCodec(t *testing.T) *encryptingCodec {
 
 func (c *encryptingCodec) Encode(_ context.Context, data []byte) ([]byte, error) {
 	if fail := c.failEncodeOf.Load(); fail != nil && bytes.Contains(data, []byte(*fail)) && c.failEncodeOf.CompareAndSwap(fail, nil) {
+		if c.panicOnFail.Load() {
+			panic("transient encode panic")
+		}
 		return nil, errors.New("transient encode failure")
 	}
 	return c.aead.Seal(nil, nil, data, nil), nil
@@ -187,14 +191,17 @@ func TestJournalValueCodec(t *testing.T) {
 		require.Equal(t, "s3cr3t-run", out)
 	})
 
-	t.Run("failure to encode a run result is retried", func(t *testing.T) {
+	failRunEncode := func(t *testing.T, panics bool) {
 		fail := "-run"
+		codec.panicOnFail.Store(panics)
 		codec.failEncodeOf.Store(&fail)
 		out, err := service(t, "Run")
 		require.NoError(t, err)
 		require.Equal(t, "s3cr3t-run", out)
 		require.Nil(t, codec.failEncodeOf.Load(), "the failure was not triggered")
-	})
+	}
+	t.Run("failure to encode a run result is retried", func(t *testing.T) { failRunEncode(t, false) })
+	t.Run("panic when encoding a run result is retried", func(t *testing.T) { failRunEncode(t, true) })
 
 	t.Run("state", func(t *testing.T) {
 		out, err := ingress.Object[string, string](client, "CodecObject", "k", "State").Request(timeout(t), secret)

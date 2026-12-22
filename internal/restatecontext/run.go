@@ -94,7 +94,7 @@ func (restateCtx *ctx) runAsync(goCtx context.Context, fn func(ctx RunContext) (
 				proposal.SetRetryableFailure(&failure)
 			} else {
 				// Success
-				bytes, err := restateCtx.marshalValue(o.Codec, output)
+				bytes, err := restateCtx.marshalRunOutput(o.Codec, output)
 				if err != nil {
 					// This closure runs on its own goroutine, where a panic would crash the process.
 					// Let the invocation goroutine fail the attempt instead.
@@ -119,6 +119,16 @@ func (restateCtx *ctx) runAsync(goCtx context.Context, fn func(ctx RunContext) (
 type runClosureCompletion struct {
 	proposal *pbinternal.VmProposeRunCompletionParameters
 	err      error
+}
+
+// marshalRunOutput is like marshalValue, but returns panics of user provided codecs and marshalers as errors.
+func (restateCtx *ctx) marshalRunOutput(codec encoding.Codec, output any) (data []byte, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("panic occurred while marshaling: %v\nStack: %s", recovered, debug.Stack())
+		}
+	}()
+	return restateCtx.marshalValue(codec, output)
 }
 
 func runWrapPanic(fn func(ctx RunContext) (any, error)) func(ctx RunContext) (any, error) {

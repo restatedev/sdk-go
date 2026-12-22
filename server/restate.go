@@ -126,6 +126,9 @@ func (r *Restate) WithIdentityV1(keys ...string) *Restate {
 // might not be empty, they accept an optional body rather than rejecting any body. Register the deployment again
 // after adding or removing the codec.
 //
+// When adding a codec to services that are already in use, it must temporarily accept values that are not encoded,
+// see [encoding.JournalValueCodec].
+//
 // Experimental: this API may change in future releases.
 func (r *Restate) WithJournalValueCodec(codec encoding.JournalValueCodec) *Restate {
 	r.journalValueCodec = codec

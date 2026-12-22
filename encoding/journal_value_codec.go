@@ -24,6 +24,12 @@ import "context"
 // random nonce is fine. As a consequence, when a codec is set the SDK no longer detects payloads changing
 // between attempts when checking for non-deterministic handlers.
 //
+// When enabling a codec on services that are already in use, values written beforehand are not encoded: this includes
+// state, and the inputs of queued or delayed invocations. For the time of the migration, Decode must recognize these
+// values and return them unchanged, otherwise such invocations fail terminally, and reading such state fails until
+// Decode accepts it. Mark encoded values unambiguously, for example with a prefix, to tell the two apart. Stop
+// accepting values that are not encoded once the migration is over, as until then Decode can't reject unencrypted input.
+//
 // Known limitation: the values sent with ResolveSignal are still compared on replay. With a non-deterministic
 // codec, a handler that gets replayed past a ResolveSignal call fails with a journal mismatch error.
 //

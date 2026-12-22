@@ -16,6 +16,8 @@ import (
 //   - Key rotation: store a key identifier next to the ciphertext, and keep old keys around for as long as there are
 //     journals and state encrypted with them.
 //   - Envelope encryption with a KMS, see https://github.com/restatedev/journal-encryption for a TypeScript example.
+//   - Migration of existing services: this codec rejects values that are not encrypted. See
+//     [encoding.JournalValueCodec] for how to enable encryption on services that are already in use.
 //   - The limit on random nonces: don't encrypt more than 2^32 values with the same key.
 type aesGCMCodec struct {
 	aead cipher.AEAD
