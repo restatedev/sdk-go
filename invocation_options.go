@@ -180,6 +180,37 @@ func WithIngressPrivate(ingressPrivate bool) withIngressPrivate {
 	return withIngressPrivate{ingressPrivate}
 }
 
+type withPreemptable struct {
+	preemptable bool
+}
+
+var _ options.ServiceDefinitionOption = withPreemptable{}
+var _ options.HandlerOption = withPreemptable{}
+
+func (w withPreemptable) BeforeServiceDefinition(opts *options.ServiceDefinitionOptions) {
+	opts.Preemptable = &w.preemptable
+}
+
+func (w withPreemptable) BeforeHandler(opts *options.HandlerOptions) {
+	opts.Preemptable = &w.preemptable
+}
+
+// WithPreemptable sets whether Restate may preempt invocations of this service/handler.
+//
+// When enabled, Restate may preempt the invocation when idle (e.g. awaiting a call or a signal),
+// suspending it before the inactivity timeout (see [WithInactivityTimeout]) expires, in order to
+// free up capacity for other invocations. Disabling preemption keeps this invocation's resources
+// held while it waits, at the cost of capacity for other invocations.
+//
+// When set on a handler, it overrides the service-level setting. If unset on both, invocations
+// are preemptable.
+//
+// NOTE: Supported only with restate-server >= 1.8.2. Older servers never preempt invocations,
+// so against them this option is ignored (with a warning logged during discovery).
+func WithPreemptable(preemptable bool) withPreemptable {
+	return withPreemptable{preemptable}
+}
+
 type withJournalRetention struct {
 	journalRetention time.Duration
 }

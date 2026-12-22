@@ -1,0 +1,7 @@
+# Mirror of cgr.dev/chainguard/static, pinned by digest so that builds don't depend on
+# cgr.dev being available and never pick up a new base image unnoticed.
+# To update, mirror the new digest (all platforms) and replace it below:
+#   skopeo copy --all --preserve-digests \
+#     docker://cgr.dev/chainguard/static@sha256:<digest> \
+#     docker://ghcr.io/restatedev/chainguard-static:<first 12 chars of digest>
+defaultBaseImage: ghcr.io/restatedev/chainguard-static@sha256:9616212efb30553fb3426d2ce6dc82ff0c0199b209052683a76401331b654b80

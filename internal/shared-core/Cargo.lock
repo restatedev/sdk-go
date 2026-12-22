@@ -312,9 +312,8 @@ checksum = "2b15c43186be67a4fd63bee50d0303afffcef381492ebe2c5d87f324e1b8815c"
 
 [[package]]
 name = "restate-sdk-shared-core"
-version = "8.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bfd8d132e369af9310530b57c3e352a81cfad54e79d8d38fc5d7de9026ad2dfa"
+version = "8.7.4"
+source = "git+https://github.com/restatedev/sdk-shared-core?rev=e3357070dbcc0f477675525f046f3669fdf41cb8#e3357070dbcc0f477675525f046f3669fdf41cb8"
 dependencies = [
  "base64",
  "bytes",
