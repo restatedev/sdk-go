@@ -41,6 +41,7 @@ type testEnvironmentConfig struct {
 	restateEnv   map[string]string
 	restateImage string
 	followLogs   bool
+	ingressOpts  []ingress.ClientOption
 }
 
 // WithRestateEnv adds environment variables for the Restate service container
@@ -56,6 +57,14 @@ func WithRestateEnv(env map[string]string) TestEnvironmentOption {
 func WithRestateImage(image string) TestEnvironmentOption {
 	return func(c *testEnvironmentConfig) {
 		c.restateImage = image
+	}
+}
+
+// WithIngressClientOptions configures the client returned by [TestEnvironment.Ingress], for example to set the same
+// journal value codec used by the server.
+func WithIngressClientOptions(opts ...ingress.ClientOption) TestEnvironmentOption {
+	return func(c *testEnvironmentConfig) {
+		c.ingressOpts = append(c.ingressOpts, opts...)
 	}
 }
 
@@ -182,7 +191,7 @@ func StartWithOptions(t *testing.T, restateSrv *server.Restate, opts ...TestEnvi
 	require.NoError(t, err)
 	require.Equal(t, http.StatusCreated, res.StatusCode)
 
-	ingressClient := ingress.NewClient(fmt.Sprintf("http://localhost:%d", ingressPort.Num()))
+	ingressClient := ingress.NewClient(fmt.Sprintf("http://localhost:%d", ingressPort.Num()), config.ingressOpts...)
 
 	return &TestEnvironment{
 		t:             t,

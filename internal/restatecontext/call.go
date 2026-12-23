@@ -43,7 +43,7 @@ func (c *client) RequestFuture(input any, opts ...options.RequestOption) Respons
 		opt.BeforeRequest(&o)
 	}
 
-	inputBytes, err := encoding.Marshal(c.options.InputCodec, input)
+	inputBytes, err := c.restateContext.marshalValue(c.options.InputCodec, input)
 	if err != nil {
 		panic(fmt.Errorf("failed to marshal RequestFuture input: %w", err))
 	}
@@ -120,7 +120,7 @@ func (d *responseFuture) Response(output any) errors.TerminalError {
 	switch result := d.pollProgressAndLoadValue().(type) {
 	case statemachine.ValueSuccess:
 		{
-			if err := encoding.Unmarshal(d.options.OutputCodec, result.Success, output); err != nil {
+			if err := d.ctx.unmarshalValue(d.options.OutputCodec, result.Success, output); err != nil {
 				panic(fmt.Errorf("failed to unmarshal call result into output: %w", err))
 			}
 			return nil
@@ -144,7 +144,7 @@ func (c *client) Send(input any, opts ...options.SendOption) Invocation {
 		opt.BeforeSend(&o)
 	}
 
-	inputBytes, err := encoding.Marshal(c.options.InputCodec, input)
+	inputBytes, err := c.restateContext.marshalValue(c.options.InputCodec, input)
 	if err != nil {
 		panic(fmt.Errorf("failed to marshal RequestFuture input: %w", err))
 	}
@@ -298,7 +298,7 @@ func (d *attachFuture) Response(output any) errors.TerminalError {
 	switch result := d.pollProgressAndLoadValue().(type) {
 	case statemachine.ValueSuccess:
 		{
-			if err := encoding.Unmarshal(d.codec, result.Success, output); err != nil {
+			if err := d.ctx.unmarshalValue(d.codec, result.Success, output); err != nil {
 				panic(fmt.Errorf("failed to unmarshal call result into output: %w", err))
 			}
 			return nil

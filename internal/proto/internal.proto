@@ -42,6 +42,9 @@ message FailureWithStacktrace {
 
 message VmNewParameters {
   repeated Header headers = 1;
+  // Disables replay checks on all payloads. Set when a journal value codec is in use,
+  // as encrypting the same value twice generally yields different bytes.
+  bool disable_payload_checks = 2;
 }
 
 message VmNewReturn {

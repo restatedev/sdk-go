@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"runtime/debug"
 
 	"github.com/restatedev/sdk-go/encoding"
@@ -14,7 +15,7 @@ import (
 	"github.com/restatedev/sdk-go/internal/statemachine"
 )
 
-func ExecuteInvocation(ctx context.Context, logger *slog.Logger, stateMachine *statemachine.StateMachine, stream io.ReadWriter, handler Handler, dropReplayLogs bool, logHandler slog.Handler, attemptHeaders map[string][]string) error {
+func ExecuteInvocation(ctx context.Context, logger *slog.Logger, stateMachine *statemachine.StateMachine, stream io.ReadWriter, handler Handler, dropReplayLogs bool, logHandler slog.Handler, attemptHeaders map[string][]string, journalValueCodec encoding.JournalValueCodec) error {
 	// Let's read the input entry
 	invocationInput, err := stateMachine.SysInput(ctx)
 	if err != nil {
@@ -27,7 +28,7 @@ func ExecuteInvocation(ctx context.Context, logger *slog.Logger, stateMachine *s
 	}
 
 	// Instantiate the restate context
-	restateCtx := newContext(ctx, stateMachine, invocationInput, stream, attemptHeaders, dropReplayLogs, logHandler)
+	restateCtx := newContext(ctx, stateMachine, invocationInput, stream, attemptHeaders, dropReplayLogs, logHandler, journalValueCodec)
 
 	// Invoke the handler
 	invoke(restateCtx, handler, logger)
@@ -70,7 +71,7 @@ func invoke(restateCtx *ctx, handler Handler, logger *slog.Logger) {
 
 	var bytes []byte
 	var err error
-	bytes, err = handler.Call(restateCtx, restateCtx.request.Body)
+	bytes, err = callHandler(restateCtx, handler)
 
 	if err != nil && errors.IsTerminalError(err) {
 		restateCtx.internalLogger.LogAttrs(restateCtx, slog.LevelWarn, "Invocation returned a terminal failure", log.Error(err))
@@ -108,4 +109,27 @@ func invoke(restateCtx *ctx, handler Handler, logger *slog.Logger) {
 		// This is handled by the panic catcher above
 		panic(err)
 	}
+}
+
+// callHandler invokes the handler, passing the input and the output through the journal value codec.
+func callHandler(restateCtx *ctx, handler Handler) ([]byte, error) {
+	input, err := restateCtx.decodeValue(restateCtx.request.Body)
+	if err != nil {
+		if restateCtx.Err() != nil {
+			// The attempt was aborted while decoding, this says nothing about the input.
+			return nil, err
+		}
+		return nil, errors.NewTerminalError(fmt.Sprintf("Failed to decode input using journal value codec: %v", err), errors.WithCode(http.StatusBadRequest))
+	}
+
+	output, err := handler.Call(restateCtx, input)
+	if err != nil {
+		return nil, err
+	}
+
+	output, err = restateCtx.encodeValue(output)
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode output: %w", err)
+	}
+	return output, nil
 }

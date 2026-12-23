@@ -50,7 +50,7 @@ func (d *awakeableFuture) Result(output any) errors.TerminalError {
 	switch result := d.pollProgressAndLoadValue().(type) {
 	case statemachine.ValueSuccess:
 		{
-			if err := encoding.Unmarshal(d.codec, result.Success, output); err != nil {
+			if err := d.ctx.unmarshalValue(d.codec, result.Success, output); err != nil {
 				panic(fmt.Errorf("failed to unmarshal awakeable result into output: %w", err))
 			}
 			return nil
@@ -71,7 +71,7 @@ func (restateCtx *ctx) ResolveAwakeable(id string, value any, opts ...options.Re
 	if o.Codec == nil {
 		o.Codec = encoding.JSONCodec
 	}
-	bytes, err := encoding.Marshal(o.Codec, value)
+	bytes, err := restateCtx.marshalValue(o.Codec, value)
 	if err != nil {
 		panic(fmt.Errorf("failed to marshal ResolveAwakeable value: %w", err))
 	}

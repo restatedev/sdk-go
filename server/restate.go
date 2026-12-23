@@ -16,6 +16,7 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/encoding"
 	"github.com/restatedev/sdk-go/internal"
 	restateerrors "github.com/restatedev/sdk-go/internal/errors"
 	pbinternal "github.com/restatedev/sdk-go/internal/generated"
@@ -80,6 +81,8 @@ type Restate struct {
 	keyIDs         []string
 	keySet         identity.KeySetV1
 	protocolMode   internal.ProtocolMode
+
+	journalValueCodec encoding.JournalValueCodec
 }
 
 // NewRestate creates a new instance of Restate server
@@ -109,6 +112,26 @@ func (r *Restate) WithLogger(h slog.Handler, dropReplayLogs bool) *Restate {
 // against one of these keys.
 func (r *Restate) WithIdentityV1(keys ...string) *Restate {
 	r.keyIDs = append(r.keyIDs, keys...)
+	return r
+}
+
+// WithJournalValueCodec sets the codec applied to all the values the services bound to this server exchange with
+// Restate, for example to encrypt them. See [encoding.JournalValueCodec] for the details, including which values
+// are not covered.
+//
+// Clients invoking these services must use a compatible codec: for the ingress client, set it with
+// [github.com/restatedev/sdk-go/ingress.WithJournalValueCodec].
+//
+// Setting a codec changes how handlers taking [restate.Void] are advertised to Restate: as an encoded empty value
+// might not be empty, they accept an optional body rather than rejecting any body. Register the deployment again
+// after adding or removing the codec.
+//
+// When adding a codec to services that are already in use, it must temporarily accept values that are not encoded,
+// see [encoding.JournalValueCodec].
+//
+// Experimental: this API may change in future releases.
+func (r *Restate) WithJournalValueCodec(codec encoding.JournalValueCodec) *Restate {
+	r.journalValueCodec = codec
 	return r
 }
 
@@ -374,7 +397,7 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 			}
 			service.Handlers = append(service.Handlers, internal.Handler{
 				Name:                            handlerName,
-				Input:                           handler.InputPayload(),
+				Input:                           r.inputPayload(handler),
 				Output:                          handler.OutputPayload(),
 				Ty:                              handler.HandlerType(),
 				Metadata:                        metadata,
@@ -412,6 +435,19 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 	}
 
 	return
+}
+
+// inputPayload returns the input payload to advertise on discovery for the given handler.
+func (r *Restate) inputPayload(handler restatecontext.Handler) *encoding.InputPayload {
+	payload := handler.InputPayload()
+	if r.journalValueCodec == nil || payload == nil || payload.Required || payload.ContentType != nil {
+		return payload
+	}
+	// Restate rejects any non-empty body for this handler, but encoding an empty value might produce one.
+	anyContentType := "*/*"
+	withBody := *payload
+	withBody.ContentType = &anyContentType
+	return &withBody
 }
 
 func (r *Restate) handleHealthRequest(writer http.ResponseWriter) {
@@ -563,7 +599,7 @@ func (r *Restate) handleInvokeRequest(service, method string, writer http.Respon
 		header.SetValue(v[0])
 		headers = append(headers, &header)
 	}
-	stateMachine, err := core.NewStateMachine(ctx, headers)
+	stateMachine, err := core.NewStateMachine(ctx, headers, r.journalValueCodec != nil)
 	if err != nil {
 		logger.WarnContext(ctx, "Error when instantiating the state machine", slog.Any("err", err))
 		writer.WriteHeader(retryableCode(err))
@@ -638,7 +674,7 @@ func (r *Restate) handleInvokeRequest(service, method string, writer http.Respon
 	restatecontext.BufPool.Put(buf)
 
 	// Run the handler
-	if err := restatecontext.ExecuteInvocation(ctx, logger, stateMachine, stream, handler, r.dropReplayLogs, logHandler, request.Header); err != nil {
+	if err := restatecontext.ExecuteInvocation(ctx, logger, stateMachine, stream, handler, r.dropReplayLogs, logHandler, request.Header, r.journalValueCodec); err != nil {
 		r.systemLog.LogAttrs(ctx, slog.LevelError, "Failed to handle invocation", log.Error(err))
 	}
 }

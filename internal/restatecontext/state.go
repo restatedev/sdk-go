@@ -20,7 +20,7 @@ func (restateCtx *ctx) Set(key string, value any, opts ...options.SetOption) {
 		o.Codec = encoding.JSONCodec
 	}
 
-	bytes, err := encoding.Marshal(o.Codec, value)
+	bytes, err := restateCtx.marshalValue(o.Codec, value)
 	if err != nil {
 		panic(fmt.Errorf("failed to marshal Set value: %w", err))
 	}
@@ -83,7 +83,7 @@ func (restateCtx *ctx) Get(key string, output any, opts ...options.GetOption) (b
 		return false, nil
 	case statemachine.ValueSuccess:
 		{
-			if err := encoding.Unmarshal(o.Codec, result.Success, output); err != nil {
+			if err := restateCtx.unmarshalValue(o.Codec, result.Success, output); err != nil {
 				panic(fmt.Errorf("failed to unmarshal Get state into output: %w", err))
 			}
 			return true, nil
