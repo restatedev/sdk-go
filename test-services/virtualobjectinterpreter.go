@@ -27,12 +27,13 @@ type Command struct {
 }
 
 type AwaitableCommand struct {
-	Type          string `json:"type"`
-	AwakeableKey  string `json:"awakeableKey,omitempty"`
-	SignalName    string `json:"signalName,omitempty"`
-	Value         string `json:"value,omitempty"`
-	TimeoutMillis uint64 `json:"timeoutMillis,omitempty"`
-	Reason        string `json:"reason,omitempty"`
+	Type           string `json:"type"`
+	AwakeableKey   string `json:"awakeableKey,omitempty"`
+	SignalName     string `json:"signalName,omitempty"`
+	Value          string `json:"value,omitempty"`
+	TimeoutMillis  uint64 `json:"timeoutMillis,omitempty"`
+	DurationMillis uint64 `json:"durationMillis,omitempty"`
+	Reason         string `json:"reason,omitempty"`
 }
 
 type ResolveAwakeableRequest struct {
@@ -315,6 +316,11 @@ func (cmd AwaitableCommand) toFuture(ctx restate.ObjectContext) restate.Future {
 		return restate.Signal[string](ctx, cmd.SignalName)
 	case "runReturns":
 		return restate.RunAsync[string](ctx, func(ctx restate.RunContext) (string, error) {
+			return cmd.Value, nil
+		})
+	case "runSleeps":
+		return restate.RunAsync[string](ctx, func(ctx restate.RunContext) (string, error) {
+			time.Sleep(time.Duration(cmd.DurationMillis) * time.Millisecond)
 			return cmd.Value, nil
 		})
 	case "runThrowTerminalException":

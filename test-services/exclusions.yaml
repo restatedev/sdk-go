@@ -1,1 +1,12 @@
-exclusions: {}
+# getProject must read state without recording it in the journal, which requires service protocol V8.
+# The SDK supports up to V7.
+exclusions:
+  "default":
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valueAbsent"
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valuePresent"
+  "lazyState":
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valueAbsent"
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valuePresent"
+  "threeNodes":
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valueAbsent"
+    - "dev.restate.sdktesting.tests.GetStateWithProjection.valuePresent"
