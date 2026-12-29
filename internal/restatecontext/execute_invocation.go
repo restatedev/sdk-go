@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/http"
-	"runtime/debug"
 
 	"github.com/restatedev/sdk-go/encoding"
 	"github.com/restatedev/sdk-go/internal/errors"
@@ -56,7 +54,7 @@ func invoke(restateCtx *ctx, handler Handler, logger *slog.Logger) {
 		default:
 			restateCtx.internalLogger.LogAttrs(restateCtx, slog.LevelError, "Invocation panicked, returning error to Restate", slog.Any("err", typ))
 
-			if err := restateCtx.stateMachine.NotifyError(restateCtx, fmt.Sprint(typ), string(debug.Stack())); err != nil {
+			if err := restateCtx.stateMachine.NotifyError(restateCtx, fmt.Sprint(typ), restateCtx.stackForRestate()); err != nil {
 				restateCtx.internalLogger.WarnContext(restateCtx, "Error when notifying error to state restateContext", log.Error(err))
 			}
 		}
@@ -113,23 +111,13 @@ func invoke(restateCtx *ctx, handler Handler, logger *slog.Logger) {
 
 // callHandler invokes the handler, passing the input and the output through the journal value codec.
 func callHandler(restateCtx *ctx, handler Handler) ([]byte, error) {
-	input, err := restateCtx.decodeValue(restateCtx.request.Body)
+	input, err := restateCtx.decodeInput(handler)
 	if err != nil {
-		if restateCtx.Err() != nil {
-			// The attempt was aborted while decoding, this says nothing about the input.
-			return nil, err
-		}
-		return nil, errors.NewTerminalError(fmt.Sprintf("Failed to decode input using journal value codec: %v", err), errors.WithCode(http.StatusBadRequest))
+		return nil, err
 	}
-
 	output, err := handler.Call(restateCtx, input)
 	if err != nil {
 		return nil, err
 	}
-
-	output, err = restateCtx.encodeValue(output)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode output: %w", err)
-	}
-	return output, nil
+	return restateCtx.encodeOutput(output)
 }

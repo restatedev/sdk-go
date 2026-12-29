@@ -6,6 +6,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
 	"github.com/restatedev/sdk-go/server"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -29,6 +31,8 @@ type encryptingCodec struct {
 	// failEncodeOf makes Encode fail once for a value containing the given string, panicking if panicOnFail is set
 	failEncodeOf atomic.Pointer[string]
 	panicOnFail  atomic.Bool
+	// failDecode makes Decode fail once with the given error
+	failDecode atomic.Pointer[error]
 }
 
 func newEncryptingCodec(t *testing.T) *encryptingCodec {
@@ -50,6 +54,9 @@ func (c *encryptingCodec) Encode(_ context.Context, data []byte) ([]byte, error)
 }
 
 func (c *encryptingCodec) Decode(_ context.Context, data []byte) ([]byte, error) {
+	if fail := c.failDecode.Swap(nil); fail != nil {
+		return nil, *fail
+	}
 	return c.aead.Open(nil, nil, data, nil)
 }
 
@@ -110,6 +117,18 @@ func (CodecService) SendSignal(ctx restate.Context, replay bool) (string, error)
 	return waiting, nil
 }
 
+// Bad fails to serialize its output, and to deserialize inputs that don't fit.
+func (CodecService) Bad(ctx restate.Context, in int8) (json.Number, error) { return secret, nil }
+
+type panickingValue struct{}
+
+func (panickingValue) MarshalJSON() ([]byte, error) { panic(secret) }
+
+func (CodecService) Panic(ctx restate.Context) (panickingValue, error) { return panickingValue{}, nil }
+
+// bad is like [CodecService.Bad], for handlers that don't use reflection, as they have their own serialization code.
+func bad[C restate.Context](_ C, in int8) (json.Number, error) { return secret, nil }
+
 type CodecObject struct{}
 
 func (CodecObject) State(ctx restate.ObjectContext, in string) (string, error) {
@@ -148,6 +167,9 @@ func TestJournalValueCodec(t *testing.T) {
 			Bind(restate.Reflect(CodecService{}, restate.WithJournalRetention(time.Hour))).
 			Bind(restate.Reflect(CodecObject{}, restate.WithJournalRetention(time.Hour))).
 			Bind(restate.Reflect(CodecWorkflow{}, restate.WithJournalRetention(time.Hour))).
+			Bind(restate.NewService("PlainService").Handler("Bad", restate.NewServiceHandler(bad[restate.Context]))).
+			Bind(restate.NewObject("PlainObject").Handler("Bad", restate.NewObjectHandler(bad[restate.ObjectContext]))).
+			Bind(restate.NewWorkflow("PlainWorkflow").Handler("Bad", restate.NewWorkflowHandler(bad[restate.WorkflowContext]))).
 			WithJournalValueCodec(codec),
 		WithRestateImage("ghcr.io/restatedev/restate:latest"),
 		// Suspend at every await point, so that all the commands get replayed
@@ -234,20 +256,84 @@ func TestJournalValueCodec(t *testing.T) {
 		require.EqualValues(t, http.StatusBadRequest, terminalErr.Code())
 	})
 
+	t.Run("empty body is accepted by handlers taking no input", func(t *testing.T) {
+		status, res := post(t, tEnv, "CodecService/Nothing", nil)
+		require.Equal(t, http.StatusOK, status, res)
+	})
+
+	t.Run("retryable failure to decode the input is retried", func(t *testing.T) {
+		var fail error = restate.RetryableErrorf("transient decode failure")
+		codec.failDecode.Store(&fail)
+		// Send, as the client uses the codec to decode responses too
+		inv, err := ingress.Service[string, string](client, "CodecService", "Echo").Send(timeout(t), secret)
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return codec.failDecode.Load() == nil }, 10*time.Second, 10*time.Millisecond)
+		out, err := inv.Attach(timeout(t))
+		require.NoError(t, err)
+		require.Equal(t, secret, out)
+	})
+
 	t.Run("restate stores no plaintext", func(t *testing.T) {
 		// Exclude the invocation sent in plaintext above
 		journal := query(t, tEnv, "SELECT j.* FROM sys_journal j JOIN sys_invocation i ON i.id = j.id WHERE i.completion_result = 'success'")
 		require.Contains(t, journal, "CodecService")
+		// Payloads are in hex, make sure that they are there. Names are not encrypted.
+		require.Contains(t, strings.ToLower(journal), hex.EncodeToString([]byte("CodecService")))
 		for _, stored := range []string{journal, query(t, tEnv, "SELECT * FROM state"), query(t, tEnv, "SELECT * FROM sys_promise")} {
 			require.Contains(t, stored, "Codec")
 			require.NotContains(t, stored, secret)
 			require.NotContains(t, strings.ToLower(stored), hex.EncodeToString([]byte(secret)))
 		}
 	})
+
+	// Last, as the invocations below are retried forever
+	t.Run("serialization failures don't quote the value", func(t *testing.T) {
+		number := func(n string) []byte {
+			encoded, err := codec.Encode(t.Context(), []byte(n))
+			require.NoError(t, err)
+			return encoded
+		}
+		for _, service := range []string{"CodecService", "PlainService", "PlainObject/k", "PlainWorkflow/input"} {
+			status, res := post(t, tEnv, service+"/Bad", number("987654"))
+			require.Equal(t, http.StatusBadRequest, status, res)
+			require.NotContains(t, res, "987654")
+		}
+		for path, body := range map[string][]byte{
+			"CodecService/Panic": nil, "CodecService/Bad": number("1"), "PlainService/Bad": number("1"),
+			"PlainObject/k/Bad": number("1"), "PlainWorkflow/output/Bad": number("1"),
+		} {
+			status, res := post(t, tEnv, path+"/send", body)
+			require.Equal(t, http.StatusAccepted, status, res)
+			var invocation struct{ InvocationId string }
+			require.NoError(t, json.Unmarshal([]byte(res), &invocation))
+			// The events would include the stack trace
+			require.EventuallyWithT(t, func(t *assert.CollectT) {
+				events := query(t, tEnv, fmt.Sprintf("SELECT * FROM sys_journal_events WHERE id = '%s'", invocation.InvocationId))
+				require.Contains(t, events, "see the service logs", path)
+				require.NotContains(t, events, secret, path)
+				require.NotContains(t, events, "goroutine", path)
+			}, 10*time.Second, 50*time.Millisecond)
+		}
+	})
 }
 
-func query(t *testing.T, tEnv *TestEnvironment, sql string) string {
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fmt.Sprintf("http://localhost:%d/query", tEnv.AdminPort()), strings.NewReader(fmt.Sprintf(`{"query":%q}`, sql)))
+// post sends an encoded body to the ingress.
+func post(t *testing.T, tEnv *TestEnvironment, path string, body []byte) (int, string) {
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, fmt.Sprintf("http://localhost:%d/%s", tEnv.IngressPort(), path), bytes.NewReader(body))
+	require.NoError(t, err)
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer res.Body.Close()
+	resBody, err := io.ReadAll(res.Body)
+	require.NoError(t, err)
+	return res.StatusCode, string(resBody)
+}
+
+func query(t require.TestingT, tEnv *TestEnvironment, sql string) string {
+	req, err := http.NewRequest(http.MethodPost, fmt.Sprintf("http://localhost:%d/query", tEnv.AdminPort()), strings.NewReader(fmt.Sprintf(`{"query":%q}`, sql)))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")

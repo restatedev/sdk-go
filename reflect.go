@@ -2,7 +2,6 @@ package restate
 
 import (
 	"fmt"
-	"net/http"
 	"reflect"
 
 	"github.com/restatedev/sdk-go/encoding"
@@ -268,8 +267,8 @@ func (h *reflectHandler) Call(ctx restatecontext.Context, bytes []byte) ([]byte,
 	if h.input != nil {
 		input := reflect.New(h.input)
 
-		if err := encoding.Unmarshal(h.options.InputCodec, bytes, input.Interface()); err != nil {
-			return nil, ToTerminalError(fmt.Errorf("request could not be decoded into handler input type: %v", err), WithErrorCode(http.StatusBadRequest))
+		if err := restatecontext.UnmarshalInput(ctx, h.options.InputCodec, bytes, input.Interface()); err != nil {
+			return nil, err
 		}
 
 		args = []reflect.Value{h.receiver, reflect.ValueOf(ctxWrapper{ctx}), input.Elem()}
@@ -303,13 +302,7 @@ func (h *reflectHandler) Call(ctx restatecontext.Context, bytes []byte) ([]byte,
 		outI = output[0].Interface()
 	}
 
-	bytes, err := encoding.Marshal(h.options.OutputCodec, outI)
-	if err != nil {
-		// we don't use a terminal error here as this is hot-fixable by changing the return type
-		return nil, fmt.Errorf("failed to serialize output: %w", err)
-	}
-
-	return bytes, nil
+	return restatecontext.MarshalOutput(ctx, h.options.OutputCodec, outI)
 }
 
 var _ restatecontext.Handler = (*reflectHandler)(nil)

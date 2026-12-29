@@ -134,9 +134,8 @@ func (c *Client) do(ctx context.Context, httpMethod, path string, requestData an
 	if inputPayloadMetadata != nil && inputPayloadMetadata.ContentType != nil {
 		req.Header.Set("Content-Type", *inputPayloadMetadata.ContentType)
 	} else if encodeInput && len(requestBodyBuf) > 0 {
-		// Restate requires a content type for non-empty bodies. This is the case of restate.Void, which has
-		// no content type as it normally has no body.
-		req.Header.Set("Content-Type", "application/octet-stream")
+		// JSON, as other SDKs only accept that for handlers taking no input.
+		req.Header.Set("Content-Type", "application/json")
 	}
 
 	// Add various headers

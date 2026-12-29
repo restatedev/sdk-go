@@ -1,9 +1,6 @@
 package restate
 
 import (
-	"fmt"
-	"net/http"
-
 	"github.com/restatedev/sdk-go/internal/restatecontext"
 
 	"github.com/restatedev/sdk-go/encoding"
@@ -56,8 +53,8 @@ func NewServiceHandler[I any, O any](fn ServiceHandlerFn[I, O], opts ...options.
 
 func (h *serviceHandler[I, O]) Call(ctx restatecontext.Context, bytes []byte) ([]byte, error) {
 	var input I
-	if err := encoding.Unmarshal(h.options.InputCodec, bytes, &input); err != nil {
-		return nil, ToTerminalError(fmt.Errorf("request could not be decoded into handler input type: %v", err), WithErrorCode(http.StatusBadRequest))
+	if err := restatecontext.UnmarshalInput(ctx, h.options.InputCodec, bytes, &input); err != nil {
+		return nil, err
 	}
 
 	output, err := h.fn(
@@ -68,13 +65,7 @@ func (h *serviceHandler[I, O]) Call(ctx restatecontext.Context, bytes []byte) ([
 		return nil, err
 	}
 
-	bytes, err = encoding.Marshal(h.options.OutputCodec, output)
-	if err != nil {
-		// we don't use a terminal error here as this is hot-fixable by changing the return type
-		return nil, fmt.Errorf("failed to serialize output: %w", err)
-	}
-
-	return bytes, nil
+	return restatecontext.MarshalOutput(ctx, h.options.OutputCodec, output)
 }
 
 func (h *serviceHandler[I, O]) InputPayload() *encoding.InputPayload {
@@ -147,8 +138,8 @@ func (o ctxWrapper) runWorkflow()     {}
 
 func (h *objectHandler[I, O]) Call(ctx restatecontext.Context, bytes []byte) ([]byte, error) {
 	var input I
-	if err := encoding.Unmarshal(h.options.InputCodec, bytes, &input); err != nil {
-		return nil, ToTerminalError(fmt.Errorf("request could not be decoded into handler input type: %v", err), WithErrorCode(http.StatusBadRequest))
+	if err := restatecontext.UnmarshalInput(ctx, h.options.InputCodec, bytes, &input); err != nil {
+		return nil, err
 	}
 
 	var output O
@@ -169,13 +160,7 @@ func (h *objectHandler[I, O]) Call(ctx restatecontext.Context, bytes []byte) ([]
 		return nil, err
 	}
 
-	bytes, err = encoding.Marshal(h.options.OutputCodec, output)
-	if err != nil {
-		// we don't use a terminal error here as this is hot-fixable by changing the return type
-		return nil, fmt.Errorf("failed to serialize output: %w", err)
-	}
-
-	return bytes, nil
+	return restatecontext.MarshalOutput(ctx, h.options.OutputCodec, output)
 }
 
 func (h *objectHandler[I, O]) InputPayload() *encoding.InputPayload {
@@ -236,8 +221,8 @@ func NewWorkflowSharedHandler[I any, O any](fn WorkflowSharedHandlerFn[I, O], op
 
 func (h *workflowHandler[I, O]) Call(ctx restatecontext.Context, bytes []byte) ([]byte, error) {
 	var input I
-	if err := encoding.Unmarshal(h.options.InputCodec, bytes, &input); err != nil {
-		return nil, ToTerminalError(fmt.Errorf("request could not be decoded into handler input type: %v", err), WithErrorCode(http.StatusBadRequest))
+	if err := restatecontext.UnmarshalInput(ctx, h.options.InputCodec, bytes, &input); err != nil {
+		return nil, err
 	}
 
 	var output O
@@ -258,13 +243,7 @@ func (h *workflowHandler[I, O]) Call(ctx restatecontext.Context, bytes []byte) (
 		return nil, err
 	}
 
-	bytes, err = encoding.Marshal(h.options.OutputCodec, output)
-	if err != nil {
-		// we don't use a terminal error here as this is hot-fixable by changing the return type
-		return nil, fmt.Errorf("failed to serialize output: %w", err)
-	}
-
-	return bytes, nil
+	return restatecontext.MarshalOutput(ctx, h.options.OutputCodec, output)
 }
 
 func (h *workflowHandler[I, O]) InputPayload() *encoding.InputPayload {

@@ -45,11 +45,10 @@ func (w withAuthKey) BeforeIngress(opts *options.IngressClientOptions) {
 	opts.AuthKey = w.authKey
 }
 
-// WithJournalValueCodec sets the codec applied to request inputs and successful outputs exchanged by the ingress
-// [Client], for example to encrypt them. It must be compatible with the codec set on the server hosting the invoked
-// services. See [encoding.JournalValueCodec] for more details.
+// WithJournalValueCodec sets the codec applied by the ingress [Client] to request inputs and outputs. It must be
+// compatible with the one set on the server, see [encoding.JournalValueCodec].
 //
-// Experimental: this API may change in future releases.
+// Note: This API is in preview and subject to changes.
 func WithJournalValueCodec(codec encoding.JournalValueCodec) withJournalValueCodec {
 	return withJournalValueCodec{codec}
 }

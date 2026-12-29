@@ -115,21 +115,11 @@ func (r *Restate) WithIdentityV1(keys ...string) *Restate {
 	return r
 }
 
-// WithJournalValueCodec sets the codec applied to all the values the services bound to this server exchange with
-// Restate, for example to encrypt them. See [encoding.JournalValueCodec] for the details, including which values
-// are not covered.
+// WithJournalValueCodec sets the codec applied to the journal values of all the services bound to this server. Clients
+// must use a compatible one, see [encoding.JournalValueCodec]. After adding or removing the codec, register the
+// deployment again, as it changes how handlers taking [restate.Void] are advertised.
 //
-// Clients invoking these services must use a compatible codec: for the ingress client, set it with
-// [github.com/restatedev/sdk-go/ingress.WithJournalValueCodec].
-//
-// Setting a codec changes how handlers taking [restate.Void] are advertised to Restate: as an encoded empty value
-// might not be empty, they accept an optional body rather than rejecting any body. Register the deployment again
-// after adding or removing the codec.
-//
-// When adding a codec to services that are already in use, it must temporarily accept values that are not encoded,
-// see [encoding.JournalValueCodec].
-//
-// Experimental: this API may change in future releases.
+// Note: This API is in preview and subject to changes.
 func (r *Restate) WithJournalValueCodec(codec encoding.JournalValueCodec) *Restate {
 	r.journalValueCodec = codec
 	return r
@@ -440,7 +430,7 @@ func (r *Restate) discover(protocolVersion ServiceDiscoveryProtocolVersion) (res
 // inputPayload returns the input payload to advertise on discovery for the given handler.
 func (r *Restate) inputPayload(handler restatecontext.Handler) *encoding.InputPayload {
 	payload := handler.InputPayload()
-	if r.journalValueCodec == nil || payload == nil || payload.Required || payload.ContentType != nil {
+	if r.journalValueCodec == nil || !restatecontext.TakesNoInput(payload) {
 		return payload
 	}
 	// Restate rejects any non-empty body for this handler, but encoding an empty value might produce one.

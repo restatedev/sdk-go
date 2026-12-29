@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"runtime/debug"
 	"time"
 
 	"github.com/restatedev/sdk-go/encoding"
@@ -45,7 +44,7 @@ func (restateCtx *ctx) runAsync(goCtx context.Context, fn func(ctx RunContext) (
 			now := time.Now()
 
 			// Run the user closure
-			output, err := runWrapPanic(fn)(runContext{Context: goCtx, log: restateCtx.userLogger, request: &restateCtx.request})
+			output, err := restateCtx.runWrapPanic(fn)(runContext{Context: goCtx, log: restateCtx.userLogger, request: &restateCtx.request})
 
 			// Let's prepare the proposal of the run completion
 			proposal := pbinternal.VmProposeRunCompletionParameters{}
@@ -124,14 +123,17 @@ type runClosureCompletion struct {
 // marshalRunOutput is like marshalValue, but returns panics of user provided codecs and marshalers as errors.
 func (restateCtx *ctx) marshalRunOutput(codec encoding.Codec, output any) (data []byte, err error) {
 	defer func() {
-		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("panic occurred while marshaling: %v\nStack: %s", recovered, debug.Stack())
+		if recovered := recover(); recovered == errRedactedPanic {
+			// Already logged
+			err = errRedactedPanic
+		} else if recovered != nil {
+			err = fmt.Errorf("panic occurred while marshaling: %v\nStack: %s", recovered, restateCtx.stackForRestate())
 		}
 	}()
 	return restateCtx.marshalValue(codec, output)
 }
 
-func runWrapPanic(fn func(ctx RunContext) (any, error)) func(ctx RunContext) (any, error) {
+func (restateCtx *ctx) runWrapPanic(fn func(ctx RunContext) (any, error)) func(ctx RunContext) (any, error) {
 	return func(ctx RunContext) (res any, err error) {
 		defer func() {
 			recovered := recover()
@@ -145,7 +147,7 @@ func runWrapPanic(fn func(ctx RunContext) (any, error)) func(ctx RunContext) (an
 				err = typ
 				break
 			default:
-				err = fmt.Errorf("panic occurred while executing Run: %s\nStack: %s", fmt.Sprint(typ), string(debug.Stack()))
+				err = fmt.Errorf("panic occurred while executing Run: %s\nStack: %s", fmt.Sprint(typ), restateCtx.stackForRestate())
 				break
 			}
 		}()
