@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"runtime/debug"
 	"time"
 
 	"github.com/restatedev/sdk-go/encoding"
@@ -41,11 +40,11 @@ func (restateCtx *ctx) runAsync(goCtx context.Context, fn func(ctx RunContext) (
 	// Register the run closure for execution only if the run wasn't replayed.
 	// When replayed, the result is already in the journal and the closure will never be scheduled.
 	if !replayed {
-		restateCtx.runClosures[handle] = func() *pbinternal.VmProposeRunCompletionParameters {
+		restateCtx.runClosures[handle] = func() runClosureCompletion {
 			now := time.Now()
 
 			// Run the user closure
-			output, err := runWrapPanic(fn)(runContext{Context: goCtx, log: restateCtx.userLogger, request: &restateCtx.request})
+			output, err := restateCtx.runWrapPanic(fn)(runContext{Context: goCtx, log: restateCtx.userLogger, request: &restateCtx.request})
 
 			// Let's prepare the proposal of the run completion
 			proposal := pbinternal.VmProposeRunCompletionParameters{}
@@ -94,15 +93,17 @@ func (restateCtx *ctx) runAsync(goCtx context.Context, fn func(ctx RunContext) (
 				proposal.SetRetryableFailure(&failure)
 			} else {
 				// Success
-				bytes, err := encoding.Marshal(o.Codec, output)
+				bytes, err := restateCtx.marshalRunOutput(o.Codec, output)
 				if err != nil {
-					panic(fmt.Errorf("failed to marshal Run output: %w", err))
+					// This closure runs on its own goroutine, where a panic would crash the process.
+					// Let the invocation goroutine fail the attempt instead.
+					return runClosureCompletion{err: fmt.Errorf("failed to marshal Run output: %w", err)}
 				}
 
 				proposal.SetSuccess(bytes)
 			}
 
-			return &proposal
+			return runClosureCompletion{proposal: &proposal}
 		}
 	}
 
@@ -112,7 +113,27 @@ func (restateCtx *ctx) runAsync(goCtx context.Context, fn func(ctx RunContext) (
 	}
 }
 
-func runWrapPanic(fn func(ctx RunContext) (any, error)) func(ctx RunContext) (any, error) {
+// runClosureCompletion is the outcome of executing a Run closure: either a proposal for the state machine,
+// or an error that must fail the current attempt.
+type runClosureCompletion struct {
+	proposal *pbinternal.VmProposeRunCompletionParameters
+	err      error
+}
+
+// marshalRunOutput is like marshalValue, but returns panics of user provided codecs and marshalers as errors.
+func (restateCtx *ctx) marshalRunOutput(codec encoding.Codec, output any) (data []byte, err error) {
+	defer func() {
+		if recovered := recover(); recovered == errRedactedPanic {
+			// Already logged
+			err = errRedactedPanic
+		} else if recovered != nil {
+			err = fmt.Errorf("panic occurred while marshaling: %v\nStack: %s", recovered, restateCtx.stackForRestate())
+		}
+	}()
+	return restateCtx.marshalValue(codec, output)
+}
+
+func (restateCtx *ctx) runWrapPanic(fn func(ctx RunContext) (any, error)) func(ctx RunContext) (any, error) {
 	return func(ctx RunContext) (res any, err error) {
 		defer func() {
 			recovered := recover()
@@ -126,7 +147,7 @@ func runWrapPanic(fn func(ctx RunContext) (any, error)) func(ctx RunContext) (an
 				err = typ
 				break
 			default:
-				err = fmt.Errorf("panic occurred while executing Run: %s\nStack: %s", fmt.Sprint(typ), string(debug.Stack()))
+				err = fmt.Errorf("panic occurred while executing Run: %s\nStack: %s", fmt.Sprint(typ), restateCtx.stackForRestate())
 				break
 			}
 		}()
@@ -149,7 +170,7 @@ func (d *runAsyncFuture) Result(output any) errors.TerminalError {
 	switch result := d.pollProgressAndLoadValue().(type) {
 	case statemachine.ValueSuccess:
 		{
-			if err := encoding.Unmarshal(d.codec, result.Success, output); err != nil {
+			if err := d.ctx.unmarshalValue(d.codec, result.Success, output); err != nil {
 				panic(fmt.Errorf("failed to unmarshal runAsync result into output: %w", err))
 			}
 			return nil

@@ -8,9 +8,9 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use restate_sdk_shared_core::{
     AttachInvocationTarget, AwaitResponse, AwakeableHandle, CoreVM, Error, Header, HeaderMap,
-    NonEmptyValue, NotificationHandle, OnMaxAttempts, PayloadOptions, ResponseHead, RetryPolicy,
-    RunExitResult, RunHandle, Target, TerminalFailure, UnresolvedFuture, VMOptions, Value, Version,
-    VM,
+    NonDeterministicChecksOption, NonEmptyValue, NotificationHandle, OnMaxAttempts, PayloadOptions,
+    ResponseHead, RetryPolicy, RunExitResult, RunHandle, Target, TerminalFailure, UnresolvedFuture,
+    VMOptions, Value, Version, VM,
 };
 use std::cell::RefCell;
 use std::convert::Infallible;
@@ -196,18 +196,24 @@ pub unsafe extern "C" fn _vm_new(ptr: *mut u8, len: usize) -> u64 {
 }
 
 fn vm_new(input: pb::VmNewParameters) -> pb::VmNewReturn {
+    let options = VMOptions {
+        non_determinism_checks: if input.disable_payload_checks {
+            NonDeterministicChecksOption::PayloadChecksDisabled
+        } else {
+            NonDeterministicChecksOption::Enabled
+        },
+        ..VMOptions::default()
+    };
     pb::VmNewReturn {
-        result: Some(
-            match CoreVM::new(WasmHeaders(input.headers), VMOptions::default()) {
-                Ok(vm) => {
-                    let wasm_vm = WasmVM { vm };
-                    pb::vm_new_return::Result::Pointer(
-                        Rc::into_raw(Rc::new(RefCell::new(wasm_vm))) as u32
-                    )
-                }
-                Err(e) => pb::vm_new_return::Result::Failure(e.into()),
-            },
-        ),
+        result: Some(match CoreVM::new(WasmHeaders(input.headers), options) {
+            Ok(vm) => {
+                let wasm_vm = WasmVM { vm };
+                pb::vm_new_return::Result::Pointer(
+                    Rc::into_raw(Rc::new(RefCell::new(wasm_vm))) as u32
+                )
+            }
+            Err(e) => pb::vm_new_return::Result::Failure(e.into()),
+        }),
     }
 }
 

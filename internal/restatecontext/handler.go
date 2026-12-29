@@ -14,3 +14,9 @@ type Handler interface {
 	HandlerType() *internal.ServiceHandlerType
 	Call(ctx Context, request []byte) (output []byte, err error)
 }
+
+// TakesNoInput reports whether payload describes a handler taking no input, such as [encoding.Void]: a body is neither
+// required nor given a content type.
+func TakesNoInput(payload *encoding.InputPayload) bool {
+	return payload != nil && !payload.Required && payload.ContentType == nil
+}

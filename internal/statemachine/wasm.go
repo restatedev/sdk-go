@@ -252,7 +252,7 @@ func (c concurrentContextUseError) Error() string {
 	return "Concurrent context use detected; either a Context method was used while a Run() is in progress, or Context methods are being called from multiple goroutines. Failing invocation."
 }
 
-func (core *Core) NewStateMachine(ctx context.Context, headers []*pbinternal.Header) (*StateMachine, error) {
+func (core *Core) NewStateMachine(ctx context.Context, headers []*pbinternal.Header, disablePayloadChecks bool) (*StateMachine, error) {
 	if !core.coreMutex.TryLock() {
 		panic(concurrentContextUseError{})
 	}
@@ -260,6 +260,7 @@ func (core *Core) NewStateMachine(ctx context.Context, headers []*pbinternal.Hea
 
 	params := pbinternal.VmNewParameters{}
 	params.SetHeaders(headers)
+	params.SetDisablePayloadChecks(disablePayloadChecks)
 	inputPtr, inputLen := core.transferInputStructToWasmMemory(ctx, &params)
 
 	core.callStack[0] = inputPtr

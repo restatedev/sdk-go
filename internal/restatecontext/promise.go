@@ -50,7 +50,7 @@ func (d *durablePromise) Result(output any) errors.TerminalError {
 	switch result := d.pollProgressAndLoadValue().(type) {
 	case statemachine.ValueSuccess:
 		{
-			if err := encoding.Unmarshal(d.codec, result.Success, output); err != nil {
+			if err := d.ctx.unmarshalValue(d.codec, result.Success, output); err != nil {
 				panic(fmt.Errorf("failed to unmarshal promise result into output: %w", err))
 			}
 			return nil
@@ -76,7 +76,7 @@ func (d *durablePromise) Peek(output any) (bool, errors.TerminalError) {
 		return false, nil
 	case statemachine.ValueSuccess:
 		{
-			if err := encoding.Unmarshal(d.codec, result.Success, output); err != nil {
+			if err := d.ctx.unmarshalValue(d.codec, result.Success, output); err != nil {
 				panic(fmt.Errorf("failed to unmarshal promise result into output: %w", err))
 			}
 			return true, nil
@@ -89,7 +89,7 @@ func (d *durablePromise) Peek(output any) (bool, errors.TerminalError) {
 }
 
 func (d *durablePromise) Resolve(value any) errors.TerminalError {
-	bytes, err := encoding.Marshal(d.codec, value)
+	bytes, err := d.ctx.marshalValue(d.codec, value)
 	if err != nil {
 		panic(fmt.Errorf("failed to marshal Promise Resolve value: %w", err))
 	}

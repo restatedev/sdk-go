@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"runtime/debug"
 
 	"github.com/restatedev/sdk-go/encoding"
 	"github.com/restatedev/sdk-go/internal/errors"
@@ -14,7 +13,7 @@ import (
 	"github.com/restatedev/sdk-go/internal/statemachine"
 )
 
-func ExecuteInvocation(ctx context.Context, logger *slog.Logger, stateMachine *statemachine.StateMachine, stream io.ReadWriter, handler Handler, dropReplayLogs bool, logHandler slog.Handler, attemptHeaders map[string][]string) error {
+func ExecuteInvocation(ctx context.Context, logger *slog.Logger, stateMachine *statemachine.StateMachine, stream io.ReadWriter, handler Handler, dropReplayLogs bool, logHandler slog.Handler, attemptHeaders map[string][]string, journalValueCodec encoding.JournalValueCodec) error {
 	// Let's read the input entry
 	invocationInput, err := stateMachine.SysInput(ctx)
 	if err != nil {
@@ -27,7 +26,7 @@ func ExecuteInvocation(ctx context.Context, logger *slog.Logger, stateMachine *s
 	}
 
 	// Instantiate the restate context
-	restateCtx := newContext(ctx, stateMachine, invocationInput, stream, attemptHeaders, dropReplayLogs, logHandler)
+	restateCtx := newContext(ctx, stateMachine, invocationInput, stream, attemptHeaders, dropReplayLogs, logHandler, journalValueCodec)
 
 	// Invoke the handler
 	invoke(restateCtx, handler, logger)
@@ -55,7 +54,7 @@ func invoke(restateCtx *ctx, handler Handler, logger *slog.Logger) {
 		default:
 			restateCtx.internalLogger.LogAttrs(restateCtx, slog.LevelError, "Invocation panicked, returning error to Restate", slog.Any("err", typ))
 
-			if err := restateCtx.stateMachine.NotifyError(restateCtx, fmt.Sprint(typ), string(debug.Stack())); err != nil {
+			if err := restateCtx.stateMachine.NotifyError(restateCtx, fmt.Sprint(typ), restateCtx.stackForRestate()); err != nil {
 				restateCtx.internalLogger.WarnContext(restateCtx, "Error when notifying error to state restateContext", log.Error(err))
 			}
 		}
@@ -70,7 +69,7 @@ func invoke(restateCtx *ctx, handler Handler, logger *slog.Logger) {
 
 	var bytes []byte
 	var err error
-	bytes, err = handler.Call(restateCtx, restateCtx.request.Body)
+	bytes, err = callHandler(restateCtx, handler)
 
 	if err != nil && errors.IsTerminalError(err) {
 		restateCtx.internalLogger.LogAttrs(restateCtx, slog.LevelWarn, "Invocation returned a terminal failure", log.Error(err))
@@ -108,4 +107,17 @@ func invoke(restateCtx *ctx, handler Handler, logger *slog.Logger) {
 		// This is handled by the panic catcher above
 		panic(err)
 	}
+}
+
+// callHandler invokes the handler, passing the input and the output through the journal value codec.
+func callHandler(restateCtx *ctx, handler Handler) ([]byte, error) {
+	input, err := restateCtx.decodeInput(handler)
+	if err != nil {
+		return nil, err
+	}
+	output, err := handler.Call(restateCtx, input)
+	if err != nil {
+		return nil, err
+	}
+	return restateCtx.encodeOutput(output)
 }

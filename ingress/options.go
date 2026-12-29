@@ -3,6 +3,7 @@ package ingress
 import (
 	"net/http"
 
+	"github.com/restatedev/sdk-go/encoding"
 	"github.com/restatedev/sdk-go/internal/options"
 )
 
@@ -42,4 +43,20 @@ type withAuthKey struct {
 
 func (w withAuthKey) BeforeIngress(opts *options.IngressClientOptions) {
 	opts.AuthKey = w.authKey
+}
+
+// WithJournalValueCodec sets the codec applied by the ingress [Client] to request inputs and outputs. It must be
+// compatible with the one set on the server, see [encoding.JournalValueCodec].
+//
+// Note: This API is in preview and subject to changes.
+func WithJournalValueCodec(codec encoding.JournalValueCodec) withJournalValueCodec {
+	return withJournalValueCodec{codec}
+}
+
+type withJournalValueCodec struct {
+	codec encoding.JournalValueCodec
+}
+
+func (w withJournalValueCodec) BeforeIngress(opts *options.IngressClientOptions) {
+	opts.JournalValueCodec = w.codec
 }
